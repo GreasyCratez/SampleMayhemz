@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "sample-mayhemz",
+  "kind": "instrument",
+  "style": "sampler-rompler",
+  "family": "Multi",
+  "tags": ["performance", "sampler", "morphing", "glitch", "looper", "vocoder", "tempo-sync"],
+  "clap": ["instrument", "sampler", "glitch", "stereo"],
+  "vst3": "Instrument|Sampler"
+}

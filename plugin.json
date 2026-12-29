@@ -1,0 +1,18 @@
+{
+  "name": "Sample Mayhemz",
+  "manufacturer": "GreasyCratez",
+  "author": "GreasyCratez",
+  "version": "0.1.0",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "instrument",
+  "uid": "SMhm",
+  "numInputs": 0,
+  "numOutputs": 2,
+  "category": "Synth",
+  "file32": "VST/sample-mayhemz-arm32.so",
+  "file64": "VST/sample-mayhemz-arm64.so",
+  "description": "A touch pad for your own samples. Put a WAV on each of four corners and slide a finger: they cross-fade, morph, vocode, scatter into grains and trade slices in time with the song. Twenty one tape, disc and glitch effects, an age knob, motion recording and eight memories.",
+  "url": "https://greasy.wtf/cratez",
+  "license": "MIT"
+}
