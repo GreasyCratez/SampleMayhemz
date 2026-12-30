@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 //
-//   8 slots -> DECK: the four corner sounds, locked to the song -> BLEND (sx_blend.h; Grains here) -> (Keys: six pitched
+//   8 slots -> DECK: the four corner sounds (each with an optional second one, its Layer), locked to the song -> BLEND (sx_blend.h; Grains here) -> (Keys: six pitched
 //   readers of the blend) -> + slot and cue voices -> MANGLE A -> MANGLE B (sx_fx.h) -> Tail echo -> Age -> volume, ceiling
 //
 // Everything is worked out on a grid of 32 samples counted from the start, so the block size does not change the sound.
@@ -14,13 +14,13 @@
 #include <vector>
 
 namespace sx {
-constexpr int TICK = 32, VOICES = 4, KEYV = 6, GRAINS = 10;
+constexpr int TICK = 32, VOICES = 4, KEYV = 6, GRAINS = 16;
 
 struct SlotCtl { int mode = 1, sync = 2, beats = 0, tune = 0, rev = 0, choke = 0; float start = 0, end = 1, level = 0.8f, pan = 0; };
 struct MangleCtl { int type = 0, axes = 0, flip = 0, when = 0; float depth = 1; };
 struct Ctl {
     float sr = 44100;
-    int blend = bMorph, corner[4] = {0, 1, 2, 3}, cues = 0, keys = 0, touchStarts = 1, padsMove = 1;
+    int blend = bMorph, corner[4] = {0, 1, 2, 3}, layer[4] = {-1, -1, -1, -1}, cues = 0, keys = 0, touchStarts = 1, padsMove = 1;
     float bx = 0, by = 1, x = 0.5f, y = 0.5f;            // where the blend point and the mangle point are
     bool on = false, finger = false;                     // mangle engaged; something is touching
     float rise = 8, release = 40, glide = 40, tail = 0, tailBeats = 0.75f, tone = 0.6f, wide = 0.5f, age = 0, wow = 0.5f, noise = 0.5f, chaos = 0, volume = 1;
@@ -131,7 +131,7 @@ class Engine {
     float blendY() const { return liveBy_; }
     bool sounding() const { return !idle_; }
     double playPos(int slot) const {                     // 0..1 of the file, or -1
-        if (deckEnv_ > 0) for (int j = 0; j < 4; ++j) if (c.corner[j] == slot && cur_[slot]) return pos_[j] / std::max(1, cur_[slot]->frames);
+        if (deckEnv_ > 0) for (int j = 0; j < 8; ++j) if ((j < 4 ? c.corner[j] : lay_[j - 4]) == slot && cur_[slot]) return pos_[j] / std::max(1, cur_[slot]->frames);
         for (auto& v : voice_) if (v.on && v.slot == slot && cur_[slot]) return v.pos / std::max(1, cur_[slot]->frames);
         return -1;
     }
@@ -199,7 +199,7 @@ class Engine {
     };
     struct Voice { Reader r; bool on = false, gate = false, gated = false, loop = false, stop = false; int slot = 0, note = 0, cue = -1; float vel = 1, env = 0, gl = 0, gr = 0; double t = 0, start = 0, pos = 0; uint32_t born = 0; };
     struct Key { Reader r; bool on = false, gate = false; int note = 60; float vel = 1, env = 0; double ratio = 1; uint32_t born = 0; };
-    struct Grain { bool on = false; int corner = 0, age = 0, len = 0; double from = 0, inc = 1; Span span; float gl = 0, gr = 0; };
+    struct Grain { bool on = false; int slot = 0, age = 0, len = 0; double from = 0, inc = 1; Span span; float gl = 0, gr = 0; };
 
     // one slot's sound as a place in its file, and how fast it moves
     struct Line { Span span; double nominal = 0, rate = 0, inc = 0; float gl = 0, gr = 0; bool ok = false; };
@@ -278,9 +278,9 @@ class Engine {
             if (fade_[s] <= 0) {
                 cur_[s] = nxt_[s];
                 fade0_[s] = 0;
-                for (int j = 0; j < 4; ++j) if (c.corner[j] == s) deck_[j].start();
+                for (int j = 0; j < 4; ++j) { if (c.corner[j] == s) deck_[j].start(); if (lay_[j] == s) deck_[4 + j].start(); }
                 for (auto& v : voice_) if (v.on && v.slot == s) v.on = false;
-                for (auto& g : grain_) g.on = false;
+                for (auto& g : grain_) if (g.slot == s) g.on = false;
             }
         }
     }
@@ -314,7 +314,7 @@ class Engine {
         if (mode == bMorph || mode == bVocode) { beat += Spectral::DELAY * per; sec += Spectral::DELAY / double(sr); }
         const float kg = 1 - std::exp(-1 / (0.005f * sr));
         float cl[4][TICK], cr[4][TICK];
-        Line ln[4];
+        Line ln[4], ll[4];
         for (int j = 0; j < 4; ++j) {
             ln[j] = line(c.corner[j], beat, sec);
             std::fill(cl[j], cl[j] + n, 0.0f); std::fill(cr[j], cr[j] + n, 0.0f);
@@ -330,6 +330,7 @@ class Engine {
                 cl[j][i] *= gs_[j][0] * f; cr[j][i] *= gs_[j][1] * f;
             }
         }
+        for (int j = 0; j < 4; ++j) layer(j, ll[j], beat, sec, mode, cl[j], cr[j], n);
         float p[4];
         corners(liveBx_, liveBy_, p);
         const float duck = 1.0f / (0.003f * sr), kw = 1 - std::exp(-1 / (0.004f * sr)), up = 1.0f / (0.002f * sr), down = 1.0f / (0.012f * sr);
@@ -377,7 +378,7 @@ class Engine {
                 }
             }
             break; }
-        case bGrains: grains(ln, p, mixL, mixR, n); break;
+        case bGrains: grains(ln, ll, p, mixL, mixR, n); break;
         default: break;
         }
         for (int i = 0; i < n; ++i) {
@@ -390,31 +391,64 @@ class Engine {
         return true;
     }
 
+    // A corner's second sound: read beside the first and added to it, so every blend mode takes the two as one sound.
+    // Another slot (or Off) fades the old one out before the new one starts.
+    void layer(int j, Line& l, double beat, double sec, int mode, float* L, float* R, int n) {
+        const int want = c.layer[j];
+        float* g = gs_[4 + j];
+        if (lay_[j] != want && (deckEnv_ <= 0 || ((count_ % TICK) == 0 && (lay_[j] < 0 || layOn_[j] <= 0)))) {
+            lay_[j] = want; layOn_[j] = deckEnv_ <= 0 ? 1.0f : 0.0f;
+            deck_[4 + j].start();
+            if (want >= 0) gains(want, g[0], g[1]);
+        }
+        const int slot = lay_[j];
+        if (slot < 0) return;
+        l = line(slot, beat, sec);
+        const float sr = c.sr, step = (slot == want ? 1.0f : -1.0f) / (0.008f * sr), kg = 1 - std::exp(-1 / (0.005f * sr));
+        if (!l.ok) { pos_[4 + j] = 0; layOn_[j] = sat(layOn_[j] + step * n); return; }
+        pos_[4 + j] = l.nominal;
+        if (deckEnv_ <= 0) { g[0] = l.gl; g[1] = l.gr; }
+        if (mode == bGrains) { layOn_[j] = sat(layOn_[j] + step * n); return; }
+        float a[TICK] = {}, b[TICK] = {};
+        deck_[4 + j].run(l.span, l.nominal, l.rate, l.inc, a, b, n);
+        for (int i = 0; i < n; ++i) {
+            g[0] += kg * (l.gl - g[0]); g[1] += kg * (l.gr - g[1]);
+            layOn_[j] = sat(layOn_[j] + step);
+            const float f = fadeAt(slot, i, n) * layOn_[j];
+            L[i] += a[i] * g[0] * f; R[i] += b[i] * g[1] * f;
+        }
+    }
+
     // grains drawn from the corners, the nearer the more of them, each at its corner's place in time
-    void grains(const Line* ln, const float* p, float* L, float* R, int n) {
+    void grains(const Line* ln, const Line* ll, const float* p, float* L, float* R, int n) {
         const float sr = c.sr;
         if ((count_ % TICK) == 0 && --grainIn_ <= 0) {
             grainIn_ = std::max(1, int(sr * 0.016f / TICK));
             const float r = rng_.uni();
             float acc = 0; int j = 3;
             for (int k = 0; k < 4; ++k) { acc += p[k]; if (r < acc) { j = k; break; } }
-            if (ln[j].ok) for (auto& g : grain_) {
-                if (g.on) continue;
-                g.on = true; g.corner = j; g.age = 0; g.len = int(sr * 0.08f); g.inc = ln[j].inc; g.span = ln[j].span; g.gl = ln[j].gl * fade_[c.corner[j]]; g.gr = ln[j].gr * fade_[c.corner[j]];
-                g.from = ln[j].nominal + rng_.bi() * 0.018 * ln[j].span.s->rate;
-                break;
-            }
+            if (ln[j].ok) grain(ln[j], c.corner[j], 1);
+            if (ll[j].ok) grain(ll[j], lay_[j], layOn_[j]);
         }
         for (auto& g : grain_) {
             if (!g.on) continue;
             const float inv = 0.5f / g.len;
             for (int i = 0; i < n && g.on; ++i) {
-                const float s = sine(g.age * inv), win = s * s * 0.62f;
+                const float s = sine(g.age * inv), win = s * s * 0.62f * fadeAt(g.slot, i, n);     // a sound being swapped fades its grains too
                 float a, b;
                 g.span.at(g.from + g.inc * g.age, a, b);
                 L[i] += win * a * g.gl; R[i] += win * b * g.gr;
                 if (++g.age >= g.len) g.on = false;
             }
+        }
+    }
+
+    void grain(const Line& l, int slot, float gain) {
+        for (auto& g : grain_) {
+            if (g.on) continue;
+            g.on = true; g.slot = slot; g.age = 0; g.len = int(c.sr * 0.08f); g.inc = l.inc; g.span = l.span; g.gl = l.gl * gain; g.gr = l.gr * gain;
+            g.from = l.nominal + rng_.bi() * 0.018 * l.span.s->rate;
+            break;
         }
     }
 
@@ -539,8 +573,9 @@ class Engine {
 
     const Sample* cur_[8] = {};
     const Sample* nxt_[8] = {};
-    float fade_[8] = {}, fade0_[8] = {}, gs_[4][2] = {};
-    Reader deck_[4];
+    float fade_[8] = {}, fade0_[8] = {}, gs_[8][2] = {}, layOn_[4] = {};
+    int lay_[4] = {-1, -1, -1, -1};                      // the slot each corner's layer plays now
+    Reader deck_[8];                                     // four corners, then their layers
     Voice voice_[VOICES + 2];
     Key key_[KEYV];
     Grain grain_[GRAINS];
@@ -555,7 +590,7 @@ class Engine {
     bool latched_ = false, oneShot_ = false, touch_ = false, touchOwn_ = false, ownKey_ = false, again_ = false, oneShotWanted_ = false, lastOn_ = false, idle_ = true, was_[2] = {};
     int held_ = 0, keyCount_ = 0, deckSlot_ = 0, lastSlot_ = 0, flush_ = 0, grainIn_ = 0, slice_ = 0, lastMode_ = bMorph, tw_ = 0;
     uint8_t heldNote_[128] = {}, keyNote_[128] = {};
-    double startBeat_ = 0, freeBeat_ = 0, freeSec_ = 0, jump_ = 0, pos_[4] = {};
+    double startBeat_ = 0, freeBeat_ = 0, freeSec_ = 0, jump_ = 0, pos_[8] = {};
     float inRamp_ = 0, touchAge_ = 0, deckEnv_ = 0, deckVel_ = 1, modeGain_ = 1, w_[4] = {}, bw_[4][4] = {}, env_[2] = {}, swap_[2] = {1, 1}, dep_[2] = {1, 1};
     float x_ = 0.5f, y_ = 0.5f, bx_ = 0, by_ = 1, fxX_ = 0.5f, fxY_ = 0.5f, liveBx_ = 0, liveBy_ = 1, age_ = 0, vol_ = 1;
     float ring_ = 0, hush_ = 0, feed_ = 0, loud_ = 0, tl_ = 0, tr_ = 0, hl_ = 0, hr_ = 0, tapA_ = 0, tapB_ = 0, tapX_ = 1;

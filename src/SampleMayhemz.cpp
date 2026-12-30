@@ -36,6 +36,8 @@ using namespace sx;
 namespace {
 int64_t nowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 inline int sp(int slot, int what) { return kSlot0 + slot * NSLOT + what; }
+// the layers came after the first release, so they stand behind the display's parameters
+inline bool isLayer(int j) { return j >= klayera && j <= klayerd; }
 }
 
 class SampleMayhemz : public mpc::Plugin {
@@ -43,7 +45,7 @@ class SampleMayhemz : public mpc::Plugin {
 
     static mpc::PluginInfo info() {
         mpc::PluginInfo i;
-        i.name = "Sample Mayhemz"; i.vendor = "GreasyCratez"; i.uniqueId = MPC_FOURCC('S', 'M', 'h', 'm'); i.version = 1000;
+        i.name = "Sample Mayhemz"; i.vendor = "GreasyCratez"; i.uniqueId = MPC_FOURCC('S', 'M', 'h', 'm'); i.version = 2000;
         i.isInstrument = true; i.numInputs = 0; i.numOutputs = 2; i.tailSamples = 441000;
         return i;
     }
@@ -57,7 +59,7 @@ public:
 
     SampleMayhemz() : mpc::Plugin(info()), eng_(std::make_unique<Engine>()) {
         std::vector<float> seed;
-        for (int j = 0; j < Count; ++j) { mpc::Param d = descriptor(j); if (j >= kSound) d.automatable = false; addParam(d); seed.push_back(d.def); }
+        for (int j = 0; j < Count; ++j) { mpc::Param d = descriptor(j); if (j >= kSound && !isLayer(j)) d.automatable = false; addParam(d); seed.push_back(d.def); }
         for (const auto& pr : factoryBank) {
             std::vector<float> v(seed.begin(), seed.begin() + kSound);
             for (int j = 0; j < pr.count; ++j) v[size_t(pr.values[j].id)] = pr.values[j].value;
@@ -114,15 +116,22 @@ public:
     }
     void afterPick() {
         auto keep = [&](int j) { set(j, kept_[j]); };
-        for (int j = kSound; j < Count; ++j) keep(j);
+        for (int j = kSound; j < Count; ++j) if (!isLayer(j)) keep(j);
         const int how = pick(kept_[kkeep], 3);
         keep(kkeep);
-        for (int s = 0; s < 8; ++s)
-            if (how == 2 || (how == 1 && int(kept_[sp(s, s_src)] + 0.5f) == 0))
-                for (int q = 0; q < NSLOT; ++q) keep(sp(s, q));
+        bool mine[8];
+        for (int s = 0; s < 8; ++s) {
+            mine[s] = how == 2 || (how == 1 && int(kept_[sp(s, s_src)] + 0.5f) == 0);
+            if (mine[s]) for (int q = 0; q < NSLOT; ++q) keep(sp(s, q));
+        }
+        for (int j = 0; j < 4; ++j) {                    // a layer stays with a sound that stays, else the preset has none
+            const int s = pick(kept_[klayera + j], 9) - 1;
+            set(klayera + j, s >= 0 && mine[s] ? kept_[klayera + j] : 0.0f);
+        }
+        picked_.store(true, std::memory_order_release);       // its sounds load at once, not after a knob's settling time
         picking_.store(false, std::memory_order_release);
     }
-    bool presetReportSkips(int j) const { return j >= kSound; }
+    bool presetReportSkips(int j) const { return j >= kSound && !isLayer(j); }
 
     // ----- state: memories, the motion, and where the player's files are ---------------------------------------------
     void saveExtraState(std::vector<uint8_t>& out) override {
@@ -132,10 +141,12 @@ public:
         for (auto& p : path_) put(p.load(std::memory_order_relaxed));
         std::lock_guard<std::mutex> lk(txt_);
         for (auto& p : userPath_) { put(uint32_t(p.size())); out.insert(out.end(), p.begin(), p.end()); }
+        put(kLayers);
     }
     void loadExtraState(const uint8_t* d, size_t size) override {
         quietUntil_.store(nowMs() + 2000);
         const uint8_t* end = d + size;
+        bool layers = false;                             // saved by 0.1: it knew no layers, so none may stay on
         auto get32 = [&]() { uint32_t v = 0; for (int i = 0; i < 4; i++) v |= uint32_t(*d++) << (8 * i); return v; };
         if (size >= 4 * size_t(1 + MEMS * SAVED + POINTS) && get32() == kMagic) {
             for (auto& m : memory_) for (int k = 0; k < SAVED; k++) { const uint32_t b = get32(); float f; std::memcpy(&f, &b, 4); const mpc::Param& p = param(saved[k]); m[k].store(std::isfinite(f) ? clampf(f, p.min, p.max) : p.def, std::memory_order_relaxed); }
@@ -147,7 +158,9 @@ public:
                 if (n > 4096 || size_t(end - d) < n) break;
                 p.assign(reinterpret_cast<const char*>(d), n); d += n;
             }
+            layers = end - d >= 4 && get32() == kLayers;
         }
+        if (!layers) for (int j = 0; j < 4; ++j) set(klayera + j, 0);
         restored_.store(true, std::memory_order_release);
     }
 
@@ -159,6 +172,8 @@ public:
         if (j == kstatus) return text(status_);
         if (j >= kcnamea && j <= kcnamed) return text(cname_[j - kcnamea]);
         if (j == kwname) return text(wname_);
+        if (isLayer(j)) return false;
+        if (j >= klnamea && j <= klnamed) return text(lname_[j - klnamea]);
         if (j >= ksname1) { const int k = j - ksname1; return text(k & 1 ? sinfo_[k / 2] : sname_[k / 2]); }
         if (j >= kSound) { out.clear(); return true; }
         const int n = int(std::floor(v + 0.5f));
@@ -222,6 +237,7 @@ public:
 
 private:
     static constexpr uint32_t kMagic = 0x3148534D;       // "MSH1"
+    static constexpr uint32_t kLayers = 0x3259414C;      // "LAY2", behind the paths since 0.2.0
 
     // =============================================== audio thread ====================================================
     void midi(const mpc::MidiEvent& e) {
@@ -328,7 +344,7 @@ private:
         c.on = (manglePad && gesture) || hold || knob_ > 0;
         c.finger = touchDown_;
         c.blend = pick(get(kblend), 6);
-        for (int j = 0; j < 4; ++j) c.corner[j] = pick(get(kcorna + j), 8);
+        for (int j = 0; j < 4; ++j) { c.corner[j] = pick(get(kcorna + j), 8); c.layer[j] = layerOf(j); }
         for (int s = 0; s < 8; ++s) {
             SlotCtl& q = c.s[s];
             q.mode = pick(get(sp(s, s_mode)), 3); q.sync = pick(get(sp(s, s_sync)), 3); q.beats = pick(get(sp(s, s_beats)), 7);
@@ -346,6 +362,9 @@ private:
         const float db = (get(kvolume) <= -39.95f) ? -200.0f : get(kvolume) + get(ktrim);
         c.volume = db <= -199 ? 0.0f : std::pow(10.0f, db * 0.05f);
     }
+
+    // the slot layered on a corner, or -1 (also when it is the corner's own slot: that would only be louder)
+    int layerOf(int j) const { const int s = pick(get(klayera + j), 9) - 1; return s == pick(get(kcorna + j), 8) ? -1 : s; }
 
     // lights, playhead, and the reports the worker asked for
     void screen(int n) {
@@ -402,6 +421,7 @@ private:
     }
     void workerRound(bool now) {
         if (restored_.exchange(false, std::memory_order_acq_rel)) { syncKeys(); for (auto& s : serial_) ++s; now = true; }
+        if (picked_.exchange(false, std::memory_order_acq_rel)) now = true;
         browserTick();
         sourcesTick(now);
         picturesTick();
@@ -484,10 +504,11 @@ private:
 
     void picturesTick() {
         for (int j = 0; j < 4; ++j) {
-            const int s = pick(get(kcorna + j), 8);
-            std::string n;
-            { std::lock_guard<std::mutex> lk(txt_); n = sname_[s]; }
-            say(kcnamea + j, cname_[j], fitText(n, 14));
+            const int s = pick(get(kcorna + j), 8), y = layerOf(j);
+            std::string n, m;
+            { std::lock_guard<std::mutex> lk(txt_); n = sname_[s]; if (y >= 0) m = sname_[y]; }
+            say(kcnamea + j, cname_[j], y < 0 ? fitText(n, 14) : fitText(n, 11) + " +" + std::to_string(y + 1));
+            say(klnamea + j, lname_[j], y < 0 ? std::string() : "+ " + fitText(m, 13));
         }
         const int s = shown_.load(std::memory_order_relaxed) & 7;
         std::string n;
@@ -575,7 +596,7 @@ private:
     std::atomic<Load*> pending_{nullptr}, retired_{nullptr};
     Load* incoming_ = nullptr;
     Load* playing_ = nullptr;
-    std::atomic<bool> hard_{true}, soft_{true}, picking_{false}, restored_{false}, stop_{false}, loaded_{false};
+    std::atomic<bool> hard_{true}, soft_{true}, picking_{false}, picked_{false}, restored_{false}, stop_{false}, loaded_{false};
     std::atomic<float> wanted_{44100};
     std::atomic<int64_t> quietUntil_{0};
     std::atomic<int> dirtyCount_{0}, shown_{0};
@@ -600,7 +621,7 @@ private:
     std::vector<BrowseEntry> brList_;
     std::string brDir_;
     // texts, under txt_
-    std::string userPath_[8], sname_[8], sinfo_[8], cname_[4], wname_, status_, brPath_, brLines_[BLINES];
+    std::string userPath_[8], sname_[8], sinfo_[8], cname_[4], lname_[4], wname_, status_, brPath_, brLines_[BLINES];
 };
 constexpr int SampleMayhemz::saved[];
 

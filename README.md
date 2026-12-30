@@ -5,7 +5,7 @@
 A touch pad for your own samples, for Akai MPC standalones, by GreasyCratez. Sister of Mayhemz. Put a sound in each of four
 corners and slide a finger: they cross-fade, morph, vocode, scatter into grains and trade slices in time with the song.
 
-**Status: 0.1.0, built and tested offline; tested on an MPC Key 61 (MPC OS 3.11).**
+**Status: 0.2.0, built and tested offline; tested on an MPC Key 61 (MPC OS 3.11).**
 
 ## Play it
 
@@ -18,6 +18,7 @@ corners and slide a finger: they cross-fade, morph, vocode, scatter into grains 
 | Pads 1-8 | Slots 1-8. One Shot, Loop (hit it again to stop) or Gate. A pad on a corner starts all four corners and moves the blend point there |
 | Pads 9-16 | Eight cue points of the last slot (equal eighths, or detected hits) |
 | Keys mode (CORNERS: Play) | Keys play the blend chromatically, up to six voices; key 60 is the pitch as it is |
+| Layers (CORNERS: Layer A-D) | A second slot on a corner, played together with the first: all eight slots can sound at once |
 | Blend | Fade, Morph, Vocode, Grains, Slices, Bands |
 | Pad Plays | BLEND: the finger moves the blend. MANGLE: it plays the two effects. BOTH |
 | AGE | From new to ruined: less highs, wow, noise, crackle, dropouts, fewer bits |
@@ -35,6 +36,12 @@ called `Sample Mayhemz Samples` on a drive, or browse anywhere. AIFF, MP3 and FL
 project; if a drive letter changes the file is looked for again, and the slot says "Missing: ..." if it is gone. Tempo comes
 from the file name ("... 90bpm.wav"), else from the length (Beats lets you set it). **Keep: My Files** (default) keeps your own
 slots when you change preset.
+
+## Layers
+
+On **CORNERS**, each corner has a slot and a **Layer**: Off, or a second slot that plays along with it, in time, in every
+Blend mode. Balance the two with their Levels (MIX). Pads 5-8 still play their slots alone. When you change preset, a layer
+of your own file stays (Keep: My Files); layers of preset sounds go.
 
 ## Effects (two at once, each with Depth, Axes, Flip, When)
 
@@ -63,6 +70,10 @@ instrument, so it does not run on the MPC Sample.
 
 ## Changes
 
+- **0.2.0**: layers. Every corner can play two slots at once (CORNERS, Layer A-D). Changing a sound while Blend is Grains no
+  longer clicks. Saved projects sound the same.
+- **0.1.1**: every preset now brings its own sounds, and pads 1-4 always play the four corners of the preset. In 0.1.0 most
+  presets played the same four sounds. Your own files stay in their slots, and saved projects keep their sounds.
 - **0.1.0** (2026-12-29): first public release.
 
 ## Contact

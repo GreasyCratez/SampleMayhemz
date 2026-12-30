@@ -134,8 +134,8 @@ def paint(plate):
             d.pieslice([(cx - 64) * S, (cy - 64) * S, (cx + 64) * S, (cy + 64) * S], {(1, 1): 0, (-1, 1): 90, (1, -1): 270, (-1, -1): 180}[(sx, sy)],
                        {(1, 1): 90, (-1, 1): 180, (1, -1): 360, (-1, -1): 270}[(sx, sy)], fill=tuple(int(v * 0.55) for v in G.CORNER[k]))
             text(d, cx + sx * 24, cy + sy * 24, "ABCD"[k], 34, HEAD, "mm", 0, "black")
-        for k, t in enumerate(("A speaks through B along the top,", "C through D along the bottom", "when Blend is Vocode.")):
-            text(d, (x0 + x1) / 2, (y0 + y1) / 2 - 26 + 28 * k, t, 22, SOFT, "mm", 0.2, "medium")
+        for k, t in enumerate(("LAYER adds a second sound", "to a corner.", "", "Vocode: A speaks through B,", "C speaks through D.")):
+            text(d, (x0 + x1) / 2, (y0 + y1) / 2 - 56 + 28 * k, t, 22, SOFT, "mm", 0.2, "medium")
     for i, cell in G.cells(page):
         p, par = G.parts(cell, plate), G.PARAMS[i]
         scale(d, p["knob"][0], p["knob"][1], par[3] < 0 or par[0] in ("bx", "by", "x", "y"), len(par[7]) if par[6] == "choice" else 0)

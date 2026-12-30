@@ -68,12 +68,12 @@ BPATH = (52, 465, 580, 491)
 BKEYS = [(48 + 107 * k, 500, 48 + 107 * k + 103, 564) for k in range(5)]     # UP DOWN OPEN BACK LOAD
 STATUS = (466, 17, 1016, 47)
 
-MAPBOX = (692, COL_TOP, 1242, COL_BOT)            # CORNERS: the pad drawn small with the four names
-MAP = (757, 112, 1177, 532)
+MAPBOX = (904, COL_TOP, 1242, COL_BOT)            # CORNERS: the pad drawn small with the four names
+MAP = (914, 112, 1234, 532)
 GUIDE_FRAME = (692, COL_TOP, 1242, COL_BOT)       # MANGLE and MOTION
 INFO = [(704, 112, 1232, 160), (704, 220, 1232, 268)]
 
-SUBTITLE = {"PAD": "one finger, four sounds", "SAMPLES": "pick a WAV for this slot", "CORNERS": "which sound sits in which corner",
+SUBTITLE = {"PAD": "one finger, four sounds", "SAMPLES": "pick a WAV for this slot", "CORNERS": "one or two sounds in every corner",
             "MANGLE": "two effects under the finger", "MOTION": "record it, loop it, let it ring", "MIX": "levels and age"}
 WINDOW = {"CORNERS": (MAPBOX, "THE FOUR CORNERS"), "MANGLE": (GUIDE_FRAME, "WHAT X AND Y DO"), "MOTION": (GUIDE_FRAME, "HOW TO"),
           "SAMPLES": (BROWSER, "SLOT")}
@@ -107,6 +107,8 @@ def columns(page):
         xs = [(600, 812), (815, 1027), (1030, 1242)]
     elif page == "MIX":
         xs = [(38, 336), (340, 638), (642, 940), (944, 1242)]
+    elif page == "CORNERS":
+        xs = [(36, 250), (253, 467), (470, 684), (687, 901)]
     elif page == "MOTION":
         xs = [(38, 340), (346, 648)]
     else:

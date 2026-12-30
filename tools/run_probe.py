@@ -17,7 +17,7 @@ if "--no-build" not in sys.argv:
     subprocess.check_call([*cxx, "-std=c++17", "-O2", "-Wall", "-Wextra", "-Wno-misleading-indentation",
                            "-I" + str(sdk / "framework"), "-o", str(exe), "tests/probe.cpp"])
 parts = [a for a in sys.argv[1:] if not a.startswith("-")]
-jobs = [[w] for w in ("idle", "blend", "time", "scratch", "clicks", "load", "play", "files", "state", "blocks", "programs", "demos")]
+jobs = [[w] for w in ("idle", "blend", "time", "scratch", "clicks", "load", "play", "files", "state", "blocks", "programs", "sounds", "layers", "demos")]
 jobs += [["fuzz", str(k), str(k + 10)] for k in range(0, 40, 10)]
 if parts:
     jobs = [j for j in jobs if j[0] in parts]

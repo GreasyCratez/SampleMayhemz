@@ -1,8 +1,9 @@
 // Sample Mayhemz probe: measures the plugin on the PC, from the project folder.
-//   probe idle | blend | time | scratch | clicks | load | play | files | state | blocks | programs | levels | cpu | fuzz <from> <to> | demos
+//   probe idle | blend | time | scratch | clicks | load | play | files | state | blocks | programs | sounds | levels | cpu | fuzz <from> <to> | demos
 #define GC_PLUGIN_ENTRY(X)
 #define SAMPLEMAYHEMZ_PROBE
 #include "../src/SampleMayhemz.cpp"
+#include <set>
 #include <chrono>
 #include <cstdio>
 #include <functional>
@@ -361,6 +362,7 @@ static void files() {
 
 // ---- state, memories, motion ---------------------------------------------------------------------------------------------
 static std::string text(Host& h, int j) { std::string s; h.p->formatValue(j, h.get(j), s); return s; }
+static void pick(Host& h, int k);
 static void state() {
     { Host h; for (int i = 0; i < 8; i++) CHECK(!text(h, ksname1 + 2 * i).empty(), "slot %d shows '%s', %s", i + 1, text(h, ksname1 + 2 * i).c_str(), text(h, ksinfo1 + 2 * i).c_str()); }
     { Host h; h.set(sp(0, s_src), 0); h.round(); h.skip(0.1); CHECK(text(h, ksname1).find("No file") != std::string::npos, "Your File with none picked says so: '%s'", text(h, ksname1).c_str()); }
@@ -376,7 +378,7 @@ static void state() {
         std::vector<uint8_t> st = h.p->internalSaveState();
         const std::string full = "build/tmp/My Break 90bpm.wav";
         // hand-made extra state: the path into slot 1
-        std::vector<uint8_t> x; h.p->saveExtraState(x); std::vector<uint8_t> y(x.begin(), x.end() - 32);
+        std::vector<uint8_t> x; h.p->saveExtraState(x); std::vector<uint8_t> y(x.begin(), x.end() - 36);     // without the eight empty paths and the layers' mark
         auto put = [&](const std::string& s) { for (int i = 0; i < 4; i++) y.push_back(uint8_t(s.size() >> (8 * i))); y.insert(y.end(), s.begin(), s.end()); };
         put(full); for (int i = 1; i < 8; i++) put("");
         h.set(sp(0, s_src), 0); h.p->loadExtraState(y.data(), y.size()); h.round(); h.skip(0.3);
@@ -392,6 +394,88 @@ static void state() {
     {   // Keep: the player's own slots survive a program pick
         Host h; h.set(sp(0, s_src), 0); h.set(sp(0, s_level), 55); h.p->beforePick(); h.p->setProgram(3); h.p->afterPick();
         CHECK(h.get(sp(0, s_src)) == 0 && h.get(sp(0, s_level)) == 55 && h.get(sp(1, s_level)) == 80, "Keep My Files: slot 1 stays yours after a preset pick");
+    }
+}
+
+// ---- layers: a second slot on a corner -------------------------------------------------------------------------------
+static void layers() {
+    const char* names[6] = {"Fade", "Morph", "Vocode", "Grains", "Slices", "Bands"};
+    std::shared_ptr<const Sample> s[8];
+    const double hz[8] = {220, 330, 440, 550, 1500, 1900, 2300, 2900};
+    for (int i = 0; i < 8; i++) s[i] = smp(sineBuf(hz[i], LOOP));
+    auto tone = [](const Buf& a, double f, size_t from) { double re = 0, im = 0; for (size_t i = from; i < a.size(); i++) { const double w = 2 * 3.14159265358979 * f * double(i) / 44100; re += a[i] * std::cos(w); im += a[i] * std::sin(w); } return 2 * std::sqrt(re * re + im * im) / double(a.size() - from); };
+    // grains start at random places, so their tones have no steady phase: measured in short pieces
+    auto loose = [&](const Buf& a, double f) { double e = 0; int n = 0; for (size_t at = 44100; at + 2205 <= a.size(); at += 2205, n++) { const double v = tone(Buf(a.begin() + long(at), a.begin() + long(at + 2205)), f, 0); e += v * v; } return std::sqrt(e / n); };
+    for (int m = 0; m < 6; m++) {
+        const auto amount = [&](const Buf& a, double f) { return m == bGrains ? loose(a, f) : tone(a, f, 44100); };
+        double least = 1, stray = 0;
+        for (int j = 0; j < 4; j++) {
+            Host h; h.plain(m); h.set(kpmove, 0); h.samples(s, 8);
+            for (int k = 0; k < 4; k++) h.set(klayera + k, float(5 + k));
+            // Vocode is only one sound dry on the left (A, C) and the tone sound dry on the right: the same places as the corners
+            h.set(kbx, j & 1 ? 100.0f : 0.0f); h.set(kby, j < 2 ? 100.0f : 0.0f); h.skip(0.2); h.pad(j);
+            const Buf a = h.run(4.0);
+            least = std::min({least, amount(a, hz[j]), amount(a, hz[4 + j])});
+            for (int k = 0; k < 4; k++) if (k != j) stray = std::max(stray, amount(a, hz[4 + k]));
+        }
+        CHECK(least > 0.03 && stray < least * (m == bGrains ? 0.2 : 0.05), "%s: each corner plays its sound and its layer (weakest %.3f), no other layer (%.4f)", names[m], least, stray);
+    }
+    {   // all eight at once, in the middle
+        Host h; h.plain(bFade); h.set(kpmove, 0); h.samples(s, 8); for (int k = 0; k < 4; k++) h.set(klayera + k, float(5 + k));
+        h.set(kbx, 50); h.set(kby, 50); h.skip(0.2); h.pad(0); const Buf a = h.run(4.0); int heard = 0; for (double f : hz) heard += tone(a, f, 44100) > 0.03;
+        CHECK(heard == 8, "Fade in the middle: %d of 8 slots sound together", heard);
+    }
+    {   // the layer is exactly in time with its corner
+        std::shared_ptr<const Sample> n[8]; const Buf nb = noiseBuf(5, LOOP), z(size_t(LOOP), 0.0f); for (int i = 0; i < 8; i++) n[i] = smp(i == 4 ? nb : z);
+        std::shared_ptr<const Sample> q[8]; for (int i = 0; i < 8; i++) q[i] = smp(i == 0 ? nb : z);
+        double worst = 0;
+        for (int m : {int(bFade), int(bMorph), int(bBands)}) {
+            Buf out[2];
+            for (int way = 0; way < 2; way++) { Host h; h.plain(m); h.set(kpmove, 0); h.samples(way ? n : q, 8); h.set(klayera, 5); h.set(kbx, 0); h.set(kby, 100); h.skip(0.2); h.pad(0); out[way] = h.run(3.0); }
+            for (size_t i = 0; i < out[0].size(); i++) worst = std::max(worst, double(std::fabs(out[0][i] - out[1][i])));
+        }
+        CHECK(worst < 1e-4, "a sound as a layer is the same as on the corner itself (largest difference %.6f)", worst);
+    }
+    {   // the corner's own slot as its layer changes nothing
+        Buf out[2]; for (int way = 0; way < 2; way++) { Host h; h.plain(bFade); h.samples(s, 8); h.set(klayera, float(way)); h.pad(0); out[way] = h.run(1.0); }
+        double d = 0; for (size_t i = 0; i < out[0].size(); i++) d = std::max(d, double(std::fabs(out[0][i] - out[1][i])));
+        CHECK(d == 0, "a corner's own slot as its layer does not double it");
+    }
+    {   // no clicks while layers are turned
+        const Buf t = sineBuf(210, LOOP); std::shared_ptr<const Sample> u[8]; for (auto& v : u) v = smp(t);
+        for (int m : {int(bFade), int(bMorph), int(bGrains), int(bBands)}) {
+            Host h; h.plain(m); h.samples(u, 8); h.set(kpmove, 0); h.set(kbx, 0); h.set(kby, 100); Buf L, R; h.pad(0); h.run(L, R, 22050);
+            for (int v : {5, 6, 0, 7, 8, 5, 0}) { h.set(klayera, float(v)); h.run(L, R, 9001); }
+            h.set(klayera, 5); h.run(L, R, 9001); h.p->testSample(4, smp(sineBuf(330, LOOP))); h.run(L, R, 22050); h.p->testSample(4, nullptr); h.run(L, R, 22050);
+            CHECK(sharp(L, 0, L.size()) < 0.03, "%s: layers turned and reloaded while playing: sharpest corner %.4f", names[m], sharp(L, 0, L.size()));
+        }
+    }
+    {   // the texts
+        Host h; h.set(klayera, 5); h.round(); CHECK(text(h, klnamea).size() > 2 && text(h, kcnamea).find("+5") != std::string::npos, "the page says '%s' and '%s'", text(h, kcnamea).c_str(), text(h, klnamea).c_str());
+        h.set(klayera, 0); h.round(); CHECK(text(h, klnamea).empty() && text(h, kcnamea).find('+') == std::string::npos, "and '%s' without a layer", text(h, kcnamea).c_str());
+    }
+    {   // presets: a layer of my own file stays, one of the preset's sounds goes
+        Host h; h.set(sp(4, s_src), 0); h.set(klayera, 5); h.set(klayerb, 6); pick(h, 3);
+        CHECK(h.get(klayera) == 5 && h.get(klayerb) == 0, "a preset pick keeps the layer of my own file and drops the other");
+        h.set(klayerb, 6); h.set(kkeep, 2); pick(h, 4); CHECK(h.get(klayerb) == 6, "Keep All Slots keeps every layer");
+        h.set(kkeep, 0); pick(h, 5); CHECK(h.get(klayera) == 0 && h.get(klayerb) == 0, "Keep Off keeps none");
+    }
+    {   // projects
+        Host h; h.set(klayera, 5); h.set(klayerd, 8); const std::vector<uint8_t> st = h.p->internalSaveState();
+        Host g; g.p->internalLoadState(st.data(), st.size()); CHECK(g.get(klayera) == 5 && g.get(klayerd) == 8 && g.get(klayerb) == 0, "layers come back with the project");
+        // the same project as 0.1 wrote it: without the eight new parameters and without the mark at the end
+        std::vector<uint8_t> old(st.begin(), st.begin() + 8); for (int i = 0; i < 4; i++) old.push_back(uint8_t(uint32_t(klayera) >> (8 * i)));
+        size_t at = 12; for (int k = 0; k < Count; k++) { const size_t len = 1 + st[at] + 8; if (k < klayera) old.insert(old.end(), st.begin() + long(at), st.begin() + long(at + len)); at += len; }
+        const uint32_t extra = uint32_t(st.size() - at - 4 - 4); for (int i = 0; i < 4; i++) old.push_back(uint8_t(extra >> (8 * i))); old.insert(old.end(), st.begin() + long(at + 4), st.end() - 4);
+        g.set(kblend, bBands); CHECK(g.p->internalLoadState(old.data(), old.size()) && g.get(klayera) == 0 && g.get(klayerd) == 0 && g.get(kblend) == h.get(kblend), "a project from 0.1 opens as it was, without layers");
+    }
+    for (int m = 0; m < 6; m++) {
+        Buf ref; double worst = 0;
+        for (int block : {128, 1, 61, 512, 0}) {
+            Host h; h.set(kblend, float(m)); h.set(kbx, 35); h.set(kby, 60); for (int k = 0; k < 4; k++) h.set(klayera + k, float(5 + k)); h.skip(0.0); h.pad(0); Buf L, R; h.run(L, R, 2 * 44100, block);
+            if (ref.empty()) ref = L; else for (size_t i = 0; i < L.size(); i++) worst = std::max(worst, double(std::fabs(L[i] - ref[i])));
+        }
+        CHECK(worst < 0.01, "%s with four layers: every block size gives the same sound (%.5f)", names[m], worst);
     }
 }
 
@@ -431,6 +515,21 @@ static double level(int k, double* peak) {
     return db(std::sqrt(e / double(L.size() - 22050)));
 }
 static void levels() { for (int k = 0; k < programs_n(); k++) std::printf("LEVEL\t%s\t%.2f\n", factoryBank[k].name, level(k, nullptr)); }
+// every preset brings its own sounds, and pads 1-4 play the four corners you hear (a player's report, 0.1.0)
+static void sounds() {
+    std::set<std::set<int>> seen; std::set<int> first; int twins = 0, astray = 0;
+    for (int k = 0; k < programs_n(); k++) {
+        Host h; pick(h, (k + 1) % programs_n()); pick(h, k);          // coming from another preset
+        std::set<int> four, eight;
+        for (int j = 0; j < 4; j++) { const int slot = int(h.get(kcorna + j)); if (slot != j) astray++; four.insert(int(h.get(sp(slot, s_src)))); }
+        for (int s = 0; s < 8; s++) eight.insert(int(h.get(sp(s, s_src))));
+        if (four.size() != 4 || eight.size() != 8 || !seen.insert(four).second) twins++;
+        first.insert(int(h.get(sp(0, s_src))));
+    }
+    CHECK(twins == 0, "%d of %d presets repeat another preset's four sounds", twins, programs_n());
+    CHECK(astray == 0, "%d corners are not on pads 1-4", astray);
+    CHECK(first.size() >= 8, "pad 1 has %d different sounds over the presets", int(first.size()));
+}
 static void programs() {
     double lo = 99, hi = -99, high = 0;
     for (int k = 0; k < programs_n(); k++) {
@@ -472,6 +571,17 @@ static void cpu() {
         }
         most = std::max(most, pc);
         std::printf("INFO %-7s %s + two heaviest effects + Age + Tail: %.2f %%\n", names[m], keys ? "six keys   " : "four voices", pc);
+    }
+    for (int m = 0; m < 6; m++) {                        // four layers on top, everything stretched
+        double pc = 1e9;
+        for (int again = 0; again < 5; again++) {
+            Host h; h.bpm = 120; h.set(kblend, float(m)); h.set(kfxa, float(all[0].second)); h.set(kfxb, float(all[1].second)); h.set(kage, 80); h.set(ktail, 60); h.set(kbx, 45); h.set(kby, 55);
+            for (int k = 0; k < 4; k++) h.set(klayera + k, float(5 + k));
+            h.pad(0); for (int q = 4; q < 8; q++) h.pad(q);
+            h.skip(0.3); h.touch(0.5f, 0.5f); h.spent = 0; h.timed = true; h.skip(4); pc = std::min(pc, h.spent / 4 * 100);
+        }
+        most = std::max(most, pc);
+        std::printf("INFO %-7s four layers + four voices + two heaviest effects + Age + Tail: %.2f %%\n", names[m], pc);
     }
     CHECK(worst <= 3.0 && most <= 3.0, "CPU: worst program %.2f %%, worst setting %.2f %% of one PC core", worst, most);
 }
@@ -522,7 +632,7 @@ int main(int n, char** v) {
     const std::string w = n > 1 ? v[1] : "";
     const int a = n > 2 ? std::atoi(v[2]) : 0, b = n > 3 ? std::atoi(v[3]) : 20;
     if (w == "idle") idle(); else if (w == "blend") blend(); else if (w == "time") timeTests(); else if (w == "scratch") scratch(); else if (w == "clicks") clicks(); else if (w == "load") loading();
-    else if (w == "play") playing(); else if (w == "files") files(); else if (w == "state") state(); else if (w == "blocks") blocks(); else if (w == "programs") programs(); else if (w == "levels") levels(); else if (w == "cpu") cpu();
+    else if (w == "play") playing(); else if (w == "files") files(); else if (w == "state") state(); else if (w == "blocks") blocks(); else if (w == "programs") programs(); else if (w == "sounds") sounds(); else if (w == "levels") levels(); else if (w == "cpu") cpu(); else if (w == "layers") layers();
     else if (w == "fuzz") fuzz(a, b); else if (w == "demos") demos(); else return 2;
     return fails != 0;
 }

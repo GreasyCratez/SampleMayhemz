@@ -5,8 +5,8 @@
 import json
 import pathlib
 
-VERSION, UID, NAME = "0.1.0", "SMhm", "Sample Mayhemz"
-DESCRIPTION = ("A touch pad for your own samples. Put a WAV on each of four corners and slide a finger: they cross-fade, morph, "
+VERSION, UID, NAME = "0.2.0", "SMhm", "Sample Mayhemz"
+DESCRIPTION = ("A touch pad for your own samples. Put a WAV on each of four corners, layer a second one on top, and slide a finger: they cross-fade, morph, "
                "vocode, scatter into grains and trade slices in time with the song. Twenty one tape, disc and glitch effects, "
                "an age knob, motion recording and eight memories.")
 root = pathlib.Path(__file__).resolve().parents[1]
@@ -144,6 +144,12 @@ add("wname", "Wave Name", 0, 0, 1, "", "int")
 for n in range(1, 9):
     add("sname%d" % n, "Sample %d" % n, 0, 0, 1, "", "int")
     add("sinfo%d" % n, "Info %d" % n, 0, 0, 1, "", "int")
+# ---- since 0.2.0, behind everything else because the order is permanent ----
+for s in "abcd":
+    choice("layer" + s, "Layer " + s.upper(), ["Off"] + SLOTS)      # sound: a second slot on that corner
+LAYERS = list(range(len(params) - 4, len(params)))
+for s in "abcd":
+    add("lname" + s, "Layer Name " + s.upper(), 0, 0, 1, "", "int")
 
 ID = {p[0]: i for i, p in enumerate(params)}
 assert len(ID) == len(params) and len({p[1] for p in params}) == len(params)
@@ -153,7 +159,7 @@ I = lambda *k: [ID[a] for a in k]
 pages = {
     "PAD": [("LEFT", I("age", "tail", "hold")), ("RIGHT", I("volume", "motion", "pplays", "write")),
             ("TOUCH", I("bx", "by", "x", "y")), ("SOUND", I("blend", "fxa", "fxb", "chaos"))],
-    "CORNERS": [("CORNERS", I("corna", "cornb", "cornc", "cornd")), ("THE PAD", I("blend", "pmove", "tstart", "cues")),
+    "CORNERS": [("CORNERS", I("corna", "cornb", "cornc", "cornd")), ("LAYERS", I("layera", "layerb", "layerc", "layerd")), ("THE PAD", I("blend", "pmove", "tstart", "cues")),
                 ("PLAYING", I("play", "keep", "glide", "trim"))],
     "MANGLE": [("EFFECT A", I("fxa", "depa", "axesa", "flipa")), ("EFFECT B", I("fxb", "depb", "axesb", "flipb")),
                ("FINGER", I("whena", "whenb", "rise", "release"))],

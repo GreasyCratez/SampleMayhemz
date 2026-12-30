@@ -312,9 +312,10 @@ def info():
 def corners_page():
     x0, y0, x1, y1 = G.MAP
     for k in range(4):
-        cx = x0 + 12 if k in (0, 2) else x1 - 172
-        cy = y0 + 58 if k < 2 else y1 - 88
-        words("map name " + "abcd"[k], (cx, cy, cx + 160, cy + 30), "cname" + "abcd"[k], 22, G.CORNER[k], NAMES[k])
+        cx = x0 + 6 if k in (0, 2) else x1 - 158
+        cy = y0 + 66 if k < 2 else y1 - 124
+        words("map name " + "abcd"[k], (cx, cy, cx + 152, cy + 28), "cname" + "abcd"[k], 22, G.CORNER[k], NAMES[k])
+        words("layer name " + "abcd"[k], (cx, cy + 28, cx + 152, cy + 56), "lname" + "abcd"[k], 22, BONE)
 
 
 def mix_page():
@@ -364,7 +365,7 @@ for a in range(len(touch)):
     for b in range(a + 1, len(touch)):
         ta, na, ax, ay, aw, ah = touch[a]; tb, nb, bx, by, bw, bh = touch[b]
         if ta == tb and ax < bx + bw and bx < ax + aw and ay < by + bh and by < ay + ah: sys.exit("touch areas overlap on page %d: %s / %s" % (ta + 1, na, nb))
-used = {i for page in panel.pages.values() for _, col in page for i in col}; assert used == set(range(panel.SOUND)), "not on any page: %s" % (set(range(panel.SOUND)) - used)
+used = {i for page in panel.pages.values() for _, col in page for i in col}; sound = set(range(panel.SOUND)) | set(panel.LAYERS); assert used == sound, "not on any page: %s" % (sound - used)
 for n, im in assets.items(): im.save(args.out / n, optimize=True)
 print("skin: %d images, live parts unpack to %.1f MB" % (len(assets), sum(i.width * i.height * 4 for n, i in assets.items() if not n.startswith("plate_")) / 1e6))
 strings = [obj(("key", handle(i)), ("value", list(d[7]))) for i, d in enumerate(panel.params) if d[6] == "choice"]; top = obj(("version", 1), ("type", "CompleteDescription"))

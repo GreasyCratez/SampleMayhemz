@@ -35,9 +35,9 @@ def around(name):
     w = {}
     if name in FINGERLESS:
         w = {"Pad Plays": "Both", "Effect A": "DJ Filter", "When A": "Always", "Pads Move": "Off"}
-    if name.endswith(" A") and name not in ("Effect A", "Corner A"):
+    if name.endswith(" A") and name not in ("Effect A", "Corner A", "Layer A"):
         w = {"Pad Plays": "Both", "Effect A": "DJ Filter", "When A": "Always", "Mangle X": 0.2, "Mangle Y": 0.8}
-    if name.endswith(" B") and name not in ("Effect B", "Corner B"):
+    if name.endswith(" B") and name not in ("Effect B", "Corner B", "Layer B"):
         w = {"Pad Plays": "Both", "Effect B": "Crush", "When B": "Always", "Mangle X": 0.2, "Mangle Y": 0.8}
     if name in ("Effect A", "Effect B", "Rise", "Release", "Pad Plays"):
         w = {"Pad Plays": "Both", "Effect A": "DJ Filter", "When A": "Pad"}
