@@ -352,6 +352,8 @@ for num, (name, key, sub) in enumerate(TABS):
         groups.append([i for i, _ in col]); boxes.append(rect(col[0][1][0] - 3, col[0][1][1] - 3, col[0][1][2] - col[0][1][0] + 6, col[-1][1][3] - col[0][1][1] + 6))
     file = "plate_%s.png" % plate.lower(); assets.setdefault(file, bg.convert("RGB"))
     tabs.append(obj(("version", 1), ("tabName", TABNAME[name]), ("fnKeyIndex", key), ("fnKeySubIndex", sub), ("componentDefinition", comp([], kids, "ff16181c", bg_image=file)), ("qlinkBoundsData", boxes)))
+    if name == "SLOT1":   # SAMPLES: Bank beside Bank Slot on the Q-Links (all a host without a touch screen has); two of SOUND go to column 4
+        groups = [[ID["bank"], ID["bankslot"]] + groups[0][:2], groups[1], groups[2], groups[0][2:]]
     links.append(obj(("Tab", key + 1), ("SubTab", sub + 1), ("Bank Direction", "Column"), ("Q-Links", qmap(groups))))
     if name.startswith("SLOT") and name != "SLOT1":
         continue                                       # the sub pages look alike: one preview

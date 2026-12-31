@@ -15,9 +15,11 @@
 //           the host: at most eight reports a block, none in the two seconds after a load
 //   worker  reads files, browses, writes the display's texts and waveform; only raises flags for the reports
 #include "sx_engine.h"
+#include "gc_levels.h"
 #include "sx_files.h"
 #include "sx_bank.h"
 #include "gc_preset_report.h"
+#include "gc_banks.h"
 
 #include <atomic>
 #include <chrono>
@@ -45,7 +47,7 @@ class SampleMayhemz : public mpc::Plugin {
 
     static mpc::PluginInfo info() {
         mpc::PluginInfo i;
-        i.name = "Sample Mayhemz"; i.vendor = "GreasyCratez"; i.uniqueId = MPC_FOURCC('S', 'M', 'h', 'm'); i.version = 2000;
+        i.name = "Sample Mayhemz"; i.vendor = "GreasyCratez"; i.uniqueId = MPC_FOURCC('S', 'M', 'h', 'm'); i.version = 2020;
         i.isInstrument = true; i.numInputs = 0; i.numOutputs = 2; i.tailSamples = 441000;
         return i;
     }
@@ -59,17 +61,18 @@ public:
 
     SampleMayhemz() : mpc::Plugin(info()), eng_(std::make_unique<Engine>()) {
         std::vector<float> seed;
-        for (int j = 0; j < Count; ++j) { mpc::Param d = descriptor(j); if (j >= kSound && !isLayer(j)) d.automatable = false; addParam(d); seed.push_back(d.def); }
+        for (int j = 0; j < Count; ++j) { mpc::Param d = descriptor(j); if (j >= kSound && !isLayer(j) && j != kbank && j != kbankslot) d.automatable = false; addParam(d); seed.push_back(d.def); }
         for (const auto& pr : factoryBank) {
             std::vector<float> v(seed.begin(), seed.begin() + kSound);
             for (int j = 0; j < pr.count; ++j) v[size_t(pr.values[j].id)] = pr.values[j].value;
-            addProgram(pr.name, v);
+            addProgram(pr.name, gclev::level(pr.name, v));
         }
         for (auto& p : path_) p.store(0, std::memory_order_relaxed);
         factory();
         for (int k = 0; k < kCols; ++k) colShown_[k] = -1;
         pluginDir_ = pluginFolder();                     // not mpc::pluginFolder(): its static crashes at unload
         quietUntil_.store(nowMs() + 2000);
+        shelf_.look(pluginDir_);
         openFolder("", "");
         eng_->prepare(44100);
         syncKeys();
@@ -166,6 +169,8 @@ public:
 
     bool formatValue(int j, float v, std::string& out) override {
         char b[48];
+        if (j == kbank) { out = shelf_.text((int)std::floor(v + 0.5f)); return true; }
+        if (j == kbankslot) return false;
         auto text = [&](const std::string& s) { std::lock_guard<std::mutex> lk(txt_); out = s; return true; };
         if (j >= kbline1 && j < kbline1 + BLINES) return text(brLines_[j - kbline1]);
         if (j == kbpath) return text(brPath_);
@@ -420,9 +425,10 @@ private:
         }
     }
     void workerRound(bool now) {
-        if (restored_.exchange(false, std::memory_order_acq_rel)) { syncKeys(); for (auto& s : serial_) ++s; now = true; }
+        if (restored_.exchange(false, std::memory_order_acq_rel)) { bankShown_.clear(); syncKeys(); for (auto& s : serial_) ++s; now = true; }
         if (picked_.exchange(false, std::memory_order_acq_rel)) now = true;
         browserTick();
+        banksTick();
         sourcesTick(now);
         picturesTick();
         loaded_.store(true, std::memory_order_release);
@@ -473,7 +479,8 @@ private:
                 if (path.empty()) { name = "No file yet"; info = "pick a WAV in the list, then Load"; }
                 else {
                     name = fitText(stem(path), 26);
-                    const std::string found = relocate(path, pluginDir_);
+                    std::string found = relocate(path, pluginDir_);
+                    if (found.empty()) { shelf_.look(pluginDir_); found = shelf_.path(shelf_.find(path)); }     // the plugin was moved
                     if (found.empty()) { info = "Missing: " + fitText(baseName(path), 28); sayStatus("Missing: " + fitText(baseName(path), 28)); }
                     else {
                         got = read(found);
@@ -557,11 +564,35 @@ private:
         if (e.dir) { openFolder(e.path, ""); return; }
         for (int i = 1; i <= kFactory; ++i)
             if (e.path == factoryPath(i)) { set(sp(slot, s_src), float(i)); mark(sp(slot, s_src)); sayStatus("Slot " + std::to_string(slot + 1) + ": " + kFactoryNames[i - 1]); return; }
-        { std::lock_guard<std::mutex> lk(txt_); userPath_[slot] = e.path; }
+        useFile(slot, e.path, e.name);
+    }
+    // The Bank knob: a file of the plugin's Banks folder goes into the slot Bank Slot names, as LOAD does. It follows that slot.
+    void banksTick() {
+        const int n = bankKnob_.turned(int(std::floor(get(kbank) + 0.5f)), nowMs() < quietUntil_.load(std::memory_order_relaxed));
+        if (n == 0 && shelf_.look(pluginDir_)) mark(kbank);                       // back at None: look for new files
+        const std::string file = n > 0 ? shelf_.path(n) : std::string();
+        const int slot = pick(get(kbankslot), 8);
+        if (!file.empty()) {
+            Audio a;
+            if (loadWav(file, 0.0f, kMaxSeconds, a)) useFile(slot, file, stem(file));
+            else sayStatus("Cannot read " + fitText(baseName(file), 26));
+        }
+        if (!bankKnob_.idle()) return;
+        std::string there;                                                       // the player's file in that slot
+        if (pick(get(sp(slot, s_src)), kFactory + 1) == 0) { std::lock_guard<std::mutex> lk(txt_); there = userPath_[slot]; }
+        const std::string now = std::to_string(slot) + there;
+        if (now == bankShown_) return;
+        bankShown_ = now;
+        const int place = shelf_.find(there);
+        set(kbank, float(place)); bankKnob_.set(place);
+        mark(kbank);                                                             // the same number may have another name now
+    }
+    void useFile(int slot, const std::string& path, const std::string& title) {   // the player's file into a slot
+        { std::lock_guard<std::mutex> lk(txt_); userPath_[slot] = path; }
         override_[slot].reset();
         ++serial_[slot];
         set(sp(slot, s_src), 0); mark(sp(slot, s_src));
-        sayStatus("Slot " + std::to_string(slot + 1) + ": " + fitText(e.name, 24));
+        sayStatus("Slot " + std::to_string(slot + 1) + ": " + fitText(title, 24));
     }
     void browserTick() {
         const int n = int(brList_.size());
@@ -617,6 +648,7 @@ private:
     uint32_t serial_[8] = {}, seenSer_[8] = {}, haveSer_[8] = {};
     int64_t seenAt_[8] = {};
     bool publish_ = false;
+    gcbanks::Shelf shelf_{ gcbanks::wav }; gcbanks::Knob bankKnob_; std::string bankShown_;
     int colShown_[kCols] = {}, brCursor_ = 0;
     std::vector<BrowseEntry> brList_;
     std::string brDir_;

@@ -2,7 +2,7 @@
   "name": "Sample Mayhemz",
   "manufacturer": "GreasyCratez",
   "author": "GreasyCratez",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "sdk-version": "1.2",
   "format": "vst2",
   "kind": "instrument",

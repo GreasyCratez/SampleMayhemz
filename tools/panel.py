@@ -5,7 +5,7 @@
 import json
 import pathlib
 
-VERSION, UID, NAME = "0.2.0", "SMhm", "Sample Mayhemz"
+VERSION, UID, NAME = "0.2.2", "SMhm", "Sample Mayhemz"
 DESCRIPTION = ("A touch pad for your own samples. Put a WAV on each of four corners, layer a second one on top, and slide a finger: they cross-fade, morph, "
                "vocode, scatter into grains and trade slices in time with the song. Twenty one tape, disc and glitch effects, "
                "an age knob, motion recording and eight memories.")
@@ -150,6 +150,10 @@ for s in "abcd":
 LAYERS = list(range(len(params) - 4, len(params)))
 for s in "abcd":
     add("lname" + s, "Layer Name " + s.upper(), 0, 0, 1, "", "int")
+
+# ---- 0.2.2: a file of the Banks folder on a knob, for hosts without a touch screen (0 = none), and the slot it goes into ----
+add("bank", "Bank", 0, 0, 99, "", "int")
+choice("bankslot", "Bank Slot", SLOTS)
 
 ID = {p[0]: i for i, p in enumerate(params)}
 assert len(ID) == len(params) and len({p[1] for p in params}) == len(params)

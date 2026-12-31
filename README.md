@@ -37,6 +37,8 @@ project; if a drive letter changes the file is looked for again, and the slot sa
 from the file name ("... 90bpm.wav"), else from the length (Beats lets you set it). **Keep: My Files** (default) keeps your own
 slots when you change preset.
 
+**Or without a touch screen:** put the files in `Content/Banks` inside the plugin folder. On the SAMPLES Q-Links set **Bank Slot** (1 to 8), then turn **Bank** to a file: it loads into that slot at once. Added files? Turn the knob back to None and it looks again. Updating the plugin replaces that folder, so keep a copy of your files.
+
 ## Layers
 
 On **CORNERS**, each corner has a slot and a **Layer**: Off, or a second slot that plays along with it, in time, in every
@@ -70,6 +72,8 @@ instrument, so it does not run on the MPC Sample.
 
 ## Changes
 
+- **0.2.2**: a `Banks` folder inside the plugin folder, with Bank and Bank Slot knobs on the SAMPLES Q-Links, so your files load without a touch screen. Tested on the MPC Key 61 (MPC OS 3.11.0.12).
+- **0.2.1**: factory preset volumes evened out, so this plugin matches the other GreasyCratez instruments. Saved projects keep their volume.
 - **0.2.0**: layers. Every corner can play two slots at once (CORNERS, Layer A-D). Changing a sound while Blend is Grains no
   longer clicks. Saved projects sound the same.
 - **0.1.1**: every preset now brings its own sounds, and pads 1-4 always play the four corners of the preset. In 0.1.0 most

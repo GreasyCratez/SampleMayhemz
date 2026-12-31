@@ -90,6 +90,38 @@ int main(int, char** a)
     // open and close many times with loads in flight
     for (int k = 0; k < 6; ++k) { Rig q(entry(host)); q.d(effSetChunk, 0, size, state.data()); q.run(.01 * k); }
     check(true, "closed while loading, six times");
+    {   // the Banks folder in the plugin's own folder, on the Bank and Bank Slot knobs: no file page needed
+        std::string plug = a[1]; for (int k = 0; k < 2; ++k) plug = plug.substr(0, plug.find_last_of('/'));
+        const auto is = [](Rig& q, const char* n, const char* want) {
+            for (int k = 0; k < 40 && q.text(n) != want; ++k) q.run(.3);
+            if (q.text(n) != want) std::printf("   %s is \"%s\", wanted \"%s\"\n", n, q.text(n).c_str(), want);
+            return q.text(n) == want; };
+        const auto turn = [](Rig& q, int n) { q.set("Bank", n / 99.f); q.run(1.5); };
+        const auto to = [](Rig& q, int slot) { q.set("Bank Slot", (slot - 1) / 7.f); q.run(.6); };
+        std::vector<char> kept;
+        {
+            Rig q(entry(host)); settle(q);
+            check(q.line("Banks") > 0, "the file page has a Banks place");
+            check(is(q, "Bank", "None"), "Bank is at None");
+            turn(q, 1); check(is(q, "Bank", "Alpha") && is(q, "Sample 1", "Alpha"), "Bank 1 loads the first file into slot 1");
+            q.note(36, true); q.run(1); check(q.peak() > .01, "and it sounds"); q.note(36, false);
+            turn(q, 3); check(is(q, "Sample 1", "Beta"), "a file in a folder inside");
+            turn(q, 4); check(is(q, "Sample 1", "Own"), "a Banks folder straight in the plugin's folder");
+            turn(q, 2); check(q.text("Sample 1") == "Own" && q.text("Status").find("Cannot read") == 0, "a broken file changes nothing and says so");
+            turn(q, 70); check(q.text("Bank") == "--" && q.text("Sample 1") == "Own", "past the last file nothing changes");
+            to(q, 2); check(is(q, "Bank", "None") && q.text("Sample 2") != "Own", "Bank Slot 2: the knob shows what is there");
+            turn(q, 1); check(is(q, "Sample 2", "Alpha") && q.text("Sample 1") == "Own", "and loads into that slot only");
+            to(q, 1); check(is(q, "Bank", "Own") && q.text("Sample 1") == "Own", "back: the knob shows slot 1's file, nothing reloaded");
+            void* c = nullptr; const VstIntPtr n = q.d(effGetChunk, 0, 0, &c); kept.assign((char*)c, (char*)c + n);
+        }
+        std::remove((plug + "/Content/Banks/Bad.wav").c_str());                  // the files after it move down one
+        Rig q(entry(host)); q.d(effSetChunk, 0, (VstIntPtr)kept.size(), kept.data()); q.run(1); settle(q);
+        check(is(q, "Sample 1", "Own") && is(q, "Sample 2", "Alpha") && is(q, "Bank", "Own"), "a project brings file and knob back");
+        check((int)(q.fx->getParameter(q.fx, q.id.at("Bank")) * 99 + .5f) == 3, "the knob at the file's new number");
+        if (q.line("Sample Mayhemz Samples")) q.pick("Sample Mayhemz Samples");
+        if (!q.line("Tone A3")) q.press("Browse Open");
+        check(q.pick("Tone A3"), "a file from the file page"); q.load(1); q.run(1); check(is(q, "Sample 1", "Tone A3") && is(q, "Bank", "None"), "puts the knob at None");
+    }
     std::printf(bad ? "FAILED\n" : "PASS\n");
     return bad != 0;
 }
